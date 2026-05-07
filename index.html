@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ピラミッド（トランプ）</title>
+    <style>
+        /* 全体のリセットと基本設定 */
+        * {
+            box-sizing: border-box;
+            user-select: none; /* テキスト選択防止 */
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #2e7d32; /* カジノグリーン */
+            color: white;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            touch-action: manipulation; /* ダブルタップズーム防止 */
+            overflow: hidden; /* スクロール防止 */
+        }
+        
+        #game-container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh; /* スマホUI対応 */
+            padding: 10px;
+        }
+
+        /* ヘッダー領域 */
+        #header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            flex: 0 0 auto;
+        }
+        #header h1 {
+            margin: 0;
+            font-size: 1.2rem;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+        }
+        button {
+            padding: 8px 16px;
+            font-size: 0.9rem;
+            background-color: #fff;
+            color: #2e7d32;
+            border: none;
+            border-radius: 4px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        button:active {
+            transform: translateY(2px);
+            box-shadow: none;
+        }
+
+        /* ピラミッド（上部）領域 */
+        #pyramid-container {
+            flex: 1 1 auto;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding-top: 1vh;
+        }
+        #pyramid {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .pyramid-row {
+            display: flex;
+            justify-content: center;
+        }
+        /* カードを半分重ねる設定 */
+        .pyramid-row:not(:first-child) {
+            margin-top: -8vw;
+        }
+
+        /* デッキ（下部）領域 */
+        #bottom-container {
+            flex: 0 0 auto;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            padding: 15px 0;
+            padding-bottom: env(safe-area-inset-bottom, 20px);
+            border-top: 2px dashed rgba(255,255,255,0.3);
+        }
+        .area-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .area-label {
+            font-size: 0.8rem;
+            margin-bottom: 5px;
+            opacity: 0.8;
+        }
+
+        /* カードの共通スタイル */
+        .card-wrapper {
+            width: 12vw;
+            height: 17.5vw;
+            max-width: 65px;
+            max-height: 95px;
+            margin: 0 0.5vw;
+            position: relative;
+        }
+        .card {
+            width: 100%;
+            height: 100%;
+            background-color: white;
+            border-radius: 4px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.4);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: clamp(14px, 3.5vw, 24px);
+            position: relative;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+        
+        /* カードの文字・スート */
+        .card.red { color: #e53935; }
+        .card.black { color: #212121; }
+        .card-top-left {
+            position: absolute;
+            top: 4%;
+            left: 5%;
+            font-size: 0.7em;
+            line-height: 1.1;
+            text-align: center;
+        }
+        .card-center {
+            font-size: 1.8em;
+        }
+        .card-bottom-right {
+            position: absolute;
+            bottom: 4%;
+            right: 5%;
+            font-size: 0.7em;
+            line-height: 1.1;
+            transform: rotate(180deg);
+            text-align: center;
+        }
+
+        /* 特殊なカードの状態 */
+        .card.back {
+            background: repeating-linear-gradient(
+                45deg,
+                #1976d2,
+                #1976d2 10px,
+                #1565c0 10px,
+                #1565c0 20px
+            );
+            border: 2px solid white;
+        }
+        .card.placeholder {
+            background: rgba(0,0,0,0.15);
+            border: 2px dashed rgba(255,255,255,0.4);
+            box-shadow: none;
+            color: rgba(255,255,255,0.6);
+            font-size: 1.5em;
+        }
+        
+        /* インタラクション用の状態 */
+        .card.clickable {
+            cursor: pointer;
+        }
+        .card.clickable:active {
+            transform: scale(0.95);
+        }
+        .card.covered {
+            filter: brightness(0.6); /* 上に乗られているカードは暗くする */
+        }
+        .card.selected {
+            transform: translateY(-5px);
+            box-shadow: 0 0 0 3px #ffeb3b, 0 8px 15px rgba(0,0,0,0.5); /* 選択時は黄色枠と浮き上がり */
+            z-index: 10;
+        }
+
+        /* クリア時のモーダルとスタート画面 */
+        #modal, #start-screen {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        #modal.hidden, #start-screen.hidden {
+            display: none;
+        }
+        .modal-content {
+            background: white;
+            color: #333;
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.5);
+            width: 80%;
+            max-width: 300px;
+        }
+        .modal-content h2 {
+            color: #d32f2f;
+            margin-top: 0;
+            font-size: 1.8rem;
+        }
+
+        /* PC画面等の調整 */
+        @media (min-width: 600px) {
+            .pyramid-row:not(:first-child) { margin-top: -45px; }
+            .card-wrapper { margin: 0 4px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="header">
+            <h1>ピラミッド</h1>
+            <button id="reset-btn">最初から</button>
+        </div>
+        
+        <div id="pyramid-container">
+            <div id="pyramid"></div>
+        </div>
+        
+        <div id="bottom-container">
+            <div class="area-wrapper">
+                <div class="area-label">山札</div>
+                <div id="deck-area" class="card-wrapper"></div>
+            </div>
+            <div class="area-wrapper">
+                <div class="area-label">捨て札</div>
+                <div id="waste-area" class="card-wrapper"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- クリアモーダル -->
+    <div id="modal" class="hidden">
+        <div class="modal-content">
+            <h2>CLEAR!!</h2>
+            <p>ピラミッドをすべて消去しました！</p>
+            <button id="modal-reset-btn" style="margin-top: 15px;">もう一度遊ぶ</button>
+        </div>
+    </div>
+
+    <!-- スタート画面 -->
+    <div id="start-screen">
+        <div class="modal-content" style="max-width: 350px;">
+            <h2 style="color: #2e7d32; margin-bottom: 15px;">ピラミッド</h2>
+            <div style="text-align: left; font-size: 0.9rem; margin-bottom: 25px; line-height: 1.6;">
+                <p style="margin-top: 0; border-bottom: 2px solid #2e7d32; padding-bottom: 5px;"><strong>【遊び方】</strong></p>
+                <ul style="padding-left: 20px; margin: 0;">
+                    <li style="margin-bottom: 8px;">合計が<strong>13</strong>になる2枚のカードをタップして消します。<br>（例: 10と3、J(11)と2、Q(12)とA(1)）</li>
+                    <li style="margin-bottom: 8px;"><strong>K(13)</strong>は1枚タップするだけで消せます。</li>
+                    <li style="margin-bottom: 8px;">上に他のカードが重なっていない（完全に表に出ている）カードだけ選べます。</li>
+                    <li>ピラミッドのカードを<strong>すべて消せばクリア</strong>です！</li>
+                </ul>
+            </div>
+            <button id="start-btn" style="font-size: 1.1rem; padding: 12px 24px; background-color: #2e7d32; color: white;">ゲームスタート</button>
+        </div>
+    </div>
+
+    <script>
+        // --- ゲーム定数 ---
+        const SUITS = ['♠', '♥', '♣', '♦'];
+        const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+        const VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+
+        // --- ゲーム状態 ---
+        let deck = [];
+        let pyramid = []; // 7x7の2次元配列（nullは消去済み）
+        let waste = [];
+        let selectedCards = []; // 現在選択中のカード { source, r, c, value }
+
+        // --- DOM要素 ---
+        const pyramidEl = document.getElementById('pyramid');
+        const deckAreaEl = document.getElementById('deck-area');
+        const wasteAreaEl = document.getElementById('waste-area');
+        const resetBtn = document.getElementById('reset-btn');
+        const modalResetBtn = document.getElementById('modal-reset-btn');
+        const modal = document.getElementById('modal');
+        const startScreen = document.getElementById('start-screen');
+        const startBtn = document.getElementById('start-btn');
+
+        // --- 初期化 ---
+        function initGame() {
+            // 1. デッキ生成 (ジョーカー抜きの52枚)
+            deck = [];
+            for (let i = 0; i < 4; i++) {
+                for (let j = 0; j < 13; j++) {
+                    deck.push({
+                        suit: SUITS[i],
+                        rank: RANKS[j],
+                        value: VALUES[j],
+                        color: (SUITS[i] === '♥' || SUITS[i] === '♦') ? 'red' : 'black'
+                    });
+                }
+            }
+            
+            // 2. シャッフル (Fisher-Yates)
+            for (let i = deck.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [deck[i], deck[j]] = [deck[j], deck[i]];
+            }
+
+            // 3. ピラミッド配置 (7段、計28枚)
+            pyramid = [];
+            for (let r = 0; r < 7; r++) {
+                let row = [];
+                for (let c = 0; c <= r; c++) {
+                    row.push(deck.pop());
+                }
+                pyramid.push(row);
+            }
+
+            // 4. 残りは山札、捨て札・選択状態をリセット
+            waste = [];
+            selectedCards = [];
+            modal.classList.add('hidden');
+
+            render();
+        }
+
+        // --- 判定ロジック ---
+        // カードが下の段のカードに覆われているか
+        function isCovered(r, c) {
+            if (r === 6) return false; // 最下段（7段目）は覆われていない
+            const leftCover = pyramid[r + 1][c];
+            const rightCover = pyramid[r + 1][c + 1];
+            // どちらか一方でもカードが存在していれば覆われている
+            return leftCover !== null || rightCover !== null;
+        }
+
+        // --- インタラクション ---
+        function handleCardClick(source, r, c, cardData) {
+            // ピラミッドのカードで、覆われている場合は何もしない
+            if (source === 'pyramid' && isCovered(r, c)) return;
+
+            // 既に選択されているカードをタップした場合は選択解除
+            const existingIndex = selectedCards.findIndex(s => s.source === source && s.r === r && s.c === c);
+            if (existingIndex !== -1) {
+                selectedCards.splice(existingIndex, 1);
+                render();
+                return;
+            }
+
+            // K (13) をタップした場合は単独で消去
+            if (cardData.value === 13) {
+                removeCard(source, r, c);
+                selectedCards = []; // 他の選択もリセット
+                render();
+                checkClear();
+                return;
+            }
+
+            // 選択リストに追加
+            selectedCards.push({ source, r, c, value: cardData.value });
+
+            // 2枚選択された場合の判定
+            if (selectedCards.length === 2) {
+                const total = selectedCards[0].value + selectedCards[1].value;
+                if (total === 13) {
+                    // ペア成立：両方消去
+                    removeCard(selectedCards[0].source, selectedCards[0].r, selectedCards[0].c);
+                    removeCard(selectedCards[1].source, selectedCards[1].r, selectedCards[1].c);
+                }
+                // ペア成立・不成立に関わらず選択状態はクリア
+                selectedCards = [];
+            }
+
+            render();
+            checkClear();
+        }
+
+        // カードをデータから削除
+        function removeCard(source, r, c) {
+            if (source === 'pyramid') {
+                pyramid[r][c] = null;
+            } else if (source === 'waste') {
+                waste.pop();
+            }
+        }
+
+        // 山札を引く
+        function drawCard() {
+            if (deck.length > 0) {
+                waste.push(deck.pop());
+                selectedCards = []; // 山札操作時は選択をリセット
+                render();
+            }
+        }
+
+        // 捨て札を山札に戻す（リサイクル）
+        function recycleWaste() {
+            if (waste.length > 0) {
+                // 捨て札を逆順にして山札に戻す
+                deck = waste.reverse();
+                waste = [];
+                selectedCards = [];
+                render();
+            }
+        }
+
+        // クリア判定
+        function checkClear() {
+            const isClear = pyramid.every(row => row.every(card => card === null));
+            if (isClear) {
+                modal.classList.remove('hidden');
+            }
+        }
+
+        // --- 描画 (Render) ---
+        // カードのHTML要素を生成
+        function createCardElement(card) {
+            const el = document.createElement('div');
+            el.className = `card ${card.color}`;
+            el.innerHTML = `
+                <div class="card-top-left">${card.rank}<br>${card.suit}</div>
+                <div class="card-center">${card.suit}</div>
+                <div class="card-bottom-right">${card.rank}<br>${card.suit}</div>
+            `;
+            return el;
+        }
+
+        function render() {
+            // 1. ピラミッドの描画
+            pyramidEl.innerHTML = '';
+            for (let r = 0; r < 7; r++) {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'pyramid-row';
+                
+                for (let c = 0; c <= r; c++) {
+                    const cardData = pyramid[r][c];
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'card-wrapper';
+
+                    if (cardData !== null) {
+                        const cardEl = createCardElement(cardData);
+                        const covered = isCovered(r, c);
+                        const isSelected = selectedCards.some(s => s.source === 'pyramid' && s.r === r && s.c === c);
+
+                        if (covered) {
+                            cardEl.classList.add('covered');
+                        } else {
+                            cardEl.classList.add('clickable');
+                            cardEl.addEventListener('click', () => handleCardClick('pyramid', r, c, cardData));
+                        }
+                        
+                        if (isSelected) {
+                            cardEl.classList.add('selected');
+                        }
+                        wrapper.appendChild(cardEl);
+                    }
+                    // 消去された場所はwrapperのみ残してレイアウトを維持する
+                    rowDiv.appendChild(wrapper);
+                }
+                pyramidEl.appendChild(rowDiv);
+            }
+
+            // 2. 山札の描画
+            deckAreaEl.innerHTML = '';
+            if (deck.length > 0) {
+                const deckCard = document.createElement('div');
+                deckCard.className = 'card back clickable';
+                deckCard.addEventListener('click', drawCard);
+                deckAreaEl.appendChild(deckCard);
+            } else {
+                // 山札が空の場合はリサイクル用のプレースホルダー
+                const placeholder = document.createElement('div');
+                placeholder.className = 'card placeholder clickable';
+                placeholder.innerHTML = '↺';
+                placeholder.addEventListener('click', recycleWaste);
+                deckAreaEl.appendChild(placeholder);
+            }
+
+            // 3. 捨て札の描画
+            wasteAreaEl.innerHTML = '';
+            if (waste.length > 0) {
+                const topWaste = waste[waste.length - 1];
+                const cardEl = createCardElement(topWaste);
+                const isSelected = selectedCards.some(s => s.source === 'waste');
+                
+                cardEl.classList.add('clickable');
+                if (isSelected) cardEl.classList.add('selected');
+                
+                cardEl.addEventListener('click', () => handleCardClick('waste', -1, -1, topWaste));
+                wasteAreaEl.appendChild(cardEl);
+            } else {
+                const placeholder = document.createElement('div');
+                placeholder.className = 'card placeholder';
+                wasteAreaEl.appendChild(placeholder);
+            }
+        }
+
+        // --- イベントリスナー登録 ---
+        resetBtn.addEventListener('click', initGame);
+        modalResetBtn.addEventListener('click', initGame);
+        startBtn.addEventListener('click', () => {
+            startScreen.classList.add('hidden');
+        });
+
+        // ゲーム開始
+        initGame();
+
+    </script>
+</body>
+</html>
